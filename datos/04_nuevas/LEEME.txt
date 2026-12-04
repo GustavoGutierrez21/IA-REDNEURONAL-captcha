@@ -1,0 +1,6 @@
+Captchas NUEVOS (sin etiquetar) para probar la red ya entrenada:
+
+    python 05_predecir.py datos/04_nuevas
+
+Se limpian automáticamente igual que en el entrenamiento y se imprime lo que lee la red
+con su confianza. El resultado queda en resultados/05_predicciones.csv

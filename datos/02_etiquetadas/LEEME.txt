@@ -1,0 +1,7 @@
+Imágenes ETIQUETADAS: copias de los originales con nombre "0001 VALOR.png"
+(número consecutivo, un espacio y el texto correcto del captcha).
+
+Las crea 01_etiquetar.py. También puedes poner aquí imágenes ya etiquetadas de otra fuente
+siempre que sigan ese formato de nombre.
+
+Para corregir una etiqueta mal escrita, solo renombra el archivo (conserva el número).

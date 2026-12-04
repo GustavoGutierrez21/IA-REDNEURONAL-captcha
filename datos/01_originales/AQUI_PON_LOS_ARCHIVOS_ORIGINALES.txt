@@ -1,0 +1,11 @@
+AQUÍ PON LOS ARCHIVOS ORIGINALES
+================================
+
+Copia en esta carpeta los captchas tal como los descargaste del sitio (png, jpg, gif, bmp, webp...).
+El nombre no importa: captcha_1.png, 12345.jpg, lo que sea.
+
+  - Si NO tienen la respuesta en el nombre: corre  python 01_etiquetar.py  y escríbela a mano.
+  - Si YA traen la respuesta como nombre (ej. "aB3x9.png"): corre  python 01_etiquetar.py --importar-nombres
+
+Ningún script modifica ni borra los archivos de esta carpeta.
+Las imágenes NO se suben a GitHub (están en .gitignore).

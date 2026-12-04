@@ -1,0 +1,30 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Dependencias del proyecto. Instálalas SIEMPRE dentro del entorno virtual:
+#
+#   python -m venv .venv
+#   (activar el .venv, ver README)
+#   python -m pip install --upgrade pip
+#   pip install -r requirements.txt
+#
+# Python recomendado: 3.10 a 3.13 (probado con 3.12).
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Índice de PyTorch "solo CPU": en Linux evita bajar la versión con CUDA (varios GB).
+# En Windows y macOS no cambia nada. Si tienes GPU NVIDIA y la quieres usar, borra esta
+# línea e instala torch siguiendo https://pytorch.org/get-started/locally/
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# Red neuronal: Keras 3 usando PyTorch como motor (no hace falta TensorFlow)
+keras>=3.8,<4
+torch>=2.5
+
+# Imágenes y números
+numpy>=1.26
+pillow>=10.0
+opencv-python-headless>=4.9
+
+# Gráficas (curvas de entrenamiento y hoja de resultados)
+matplotlib>=3.8
+
+# Nota: 01_etiquetar.py usa tkinter, que viene con Python en Windows y macOS.
+# En Linux instálalo con el sistema: sudo apt install python3-tk

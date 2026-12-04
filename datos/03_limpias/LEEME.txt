@@ -1,0 +1,4 @@
+Imágenes LIMPIAS: las mismas de 02_etiquetadas con el texto negro sobre fondo blanco.
+
+Las crea 03_limpiar.py (borra y vuelve a crear todo el contenido cada vez que corre sin --muestra).
+Con estas entrena 04_entrenar.py. No pongas nada a mano aquí.

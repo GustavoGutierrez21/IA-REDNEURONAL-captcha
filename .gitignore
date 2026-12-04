@@ -1,0 +1,50 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Qué NO se sube a GitHub
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Entorno virtual de Python (cada quien crea el suyo con requirements.txt) ──
+.venv/
+venv/
+env/
+
+# ── Archivos temporales de Python ──
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# ── Imágenes de captchas y etiquetas: son datos, no código ──
+# Se ignora TODO lo que hay dentro de las carpetas de datos, excepto los avisos
+# (AQUI_PON_..., LEEME.txt y .gitkeep) para que las carpetas existan al clonar.
+datos/*/*
+!datos/*/.gitkeep
+!datos/*/LEEME.txt
+!datos/*/AQUI_PON_LOS_ARCHIVOS_ORIGINALES.txt
+datos/etiquetado.csv
+
+# Por seguridad, ninguna imagen en ningún lado (si algún día quieres subir una imagen
+# para el README, agrégala con: git add -f ruta/imagen.png)
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+*.webp
+*.tif
+*.tiff
+
+# ── Resultados y modelo entrenado (se generan al correr los scripts) ──
+# Si quieres guardar el modelo en el repo, borra las dos líneas de modelo/
+resultados/*
+!resultados/.gitkeep
+modelo/*
+!modelo/.gitkeep
+*.keras
+*.h5
+*.log
+
+# ── Sistema operativo y editores ──
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

@@ -229,6 +229,55 @@ def construir_modelo(clases: int, ancho: int) -> tuple[keras.Model, keras.Model]
     return modelo, modelo_entrenamiento
 
 
+def explicar_red(modelo) -> None:
+    """
+    Imprime la red paso por paso en español: qué hace cada parte, qué tamaño sale y cuántos pesos aprende.
+    Es la misma información que modelo.summary() de Keras (correr con --tabla-keras), pero legible:
+    junta Conv2D + BatchNorm + ReLU + MaxPool en un solo "bloque" y omite capas que solo reacomodan.
+    """
+    # Qué hace cada bloque de la CNN (de pistas simples a complejas)
+    que_ve = ["bordes y trazos sueltos", "curvas y esquinas", "partes de letras", "letras completas"]
+
+    def tamano(capa) -> str:
+        # capa.output.shape = (None, alto, ancho, datos); None = cuántas imágenes van juntas (el lote), se omite
+        return " x ".join(str(n) for n in capa.output.shape[1:])  # [1:] = todo menos el primero
+
+    renglones = []  # (paso, tamaño que sale, pesos)
+    pesos_bloque = 0  # pesos acumulados del bloque CNN en curso
+    bloque = 0  # cuántos bloques CNN van
+    memoria = 0  # cuántas capas LSTM van
+    for capa in modelo.layers:  # recorre las capas en orden, de la imagen a la salida
+        nombre = type(capa).__name__  # tipo de capa: "Conv2D", "ReLU", "LSTM"...
+        pesos_bloque += capa.count_params()  # count_params = cuántos números ajustables tiene la capa
+        if nombre == "InputLayer":  # la entrada: la imagen limpia, sin pesos
+            renglones.append(("Entrada: la imagen limpia (alto x ancho x 1 gris)", tamano(capa), 0))
+            pesos_bloque = 0
+        elif nombre == "MaxPooling2D":  # el MaxPool cierra un bloque CNN: se imprime el bloque completo
+            renglones.append((f"Bloque {bloque + 1}: busca {que_ve[bloque]}", tamano(capa), pesos_bloque))
+            bloque += 1
+            pesos_bloque = 0
+        elif nombre == "Reshape":  # la imagen se corta en columnas para leer de izquierda a derecha
+            renglones.append(("Corta en columnas (cada una = una rebanada vertical)", tamano(capa), pesos_bloque))
+            pesos_bloque = 0
+        elif nombre == "Bidirectional":  # LSTM: lee las columnas como frase, en ambos sentidos
+            memoria += 1
+            renglones.append((f"Memoria {memoria}: lee columnas en ambos sentidos", tamano(capa), pesos_bloque))
+            pesos_bloque = 0
+        elif nombre == "Dense":  # salida: un puntaje por carácter (+ blanco) en cada columna
+            renglones.append(("Salida: puntaje de cada carácter por columna", tamano(capa), pesos_bloque))
+            pesos_bloque = 0
+        # Las demás (Conv2D, BatchNorm, ReLU, Permute, Dropout) se suman al siguiente renglón que se imprime
+
+    print("\nLa red, paso por paso (una imagen entra arriba y sale el texto abajo):")
+    print(f"  {'Paso':<54}{'Tamaño que sale':<18}{'Pesos':>10}")
+    for paso, forma, pesos in renglones:  # recorre cada renglón y lo imprime alineado
+        print(f"  {paso:<54}{forma:<18}{pesos:>10,}")  # :, = separador de miles
+    columnas, clases = modelo.output.shape[1:]
+    print(f"  Total de pesos que se ajustan al entrenar: {modelo.count_params():,}")
+    print(f"  Se lee así: {columnas} columnas x {clases} opciones (los caracteres + 1 'blanco' = aquí no hay letra).")
+    print("  (Tabla técnica de Keras: python 04_entrenar.py --tabla-keras)")
+
+
 def medir(modelo, x, textos, caracteres) -> tuple[float, float, list]:
     """
     Exactitud: pone a leer a la red y compara con las etiquetas.
@@ -272,13 +321,24 @@ class ControlEntrenamiento(keras.callbacks.Callback):
     def ritmo_actual(self) -> float:
         return float(ops.convert_to_numpy(self.model.optimizer.learning_rate))  # self.model = el que se está entrenando
 
+    def on_epoch_begin(self, epoca, logs=None):
+        self.inicio_epoca = time.time()  # para medir cuánto tarda cada época
+
     def on_epoch_end(self, epoca, logs=None):
         perdida = logs["val_loss"]  # error en validación de esta época
         ritmo = self.ritmo_actual()
         logs["learning_rate"] = ritmo  # para que quede en el historial CSV
+        mejoro = perdida < self.mejor  # ¿bajó el error en lo que no estudia?
+
+        # Una línea por época (en lugar del avance en inglés de Keras):
+        #   error al estudiar = loss (imágenes de entrenamiento) | error en práctica = val_loss (validación)
+        #   Lo bueno es que los dos bajen. "* mejor" = el error en práctica es el más bajo hasta ahora.
+        segundos = time.time() - self.inicio_epoca
+        print(f"época {epoca + 1:>3}/{self.params['epochs']} | error al estudiar {logs['loss']:7.3f} | "
+              f"error en práctica {perdida:7.3f}{'  * mejor' if mejoro else ''} | {segundos:.0f} s", flush=True)
 
         # 1-2. ¿Mejoró en lo que no estudia?
-        if perdida < self.mejor:
+        if mejoro:
             self.mejor, self.mejor_epoca = perdida, epoca + 1  # epoca empieza en 0
             self.espera = self.espera_ritmo = 0
             self.modelo.save(comun.ARCHIVO_MODELO)  # la mejor red hasta ahora
@@ -355,6 +415,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Entrenar la red que lee el captcha")
     parser.add_argument("--epocas", type=int, default=EPOCAS, help=f"máximo de épocas (por defecto {EPOCAS})")
     parser.add_argument("--desde-cero", action="store_true", help="ignora el avance guardado y empieza de nuevo")
+    parser.add_argument("--tabla-keras", action="store_true", help="muestra la tabla técnica de Keras (model.summary)")
     argumentos = parser.parse_args()
     keras.utils.set_random_seed(SEMILLA)  # fija todo el azar (pesos iniciales, aumento de datos...)
 
@@ -437,7 +498,10 @@ def main() -> None:
         epoca_inicial = 0
         if HISTORIAL.exists():  # si quedó un historial de un entrenamiento anterior, se borra
             HISTORIAL.unlink()  # historial de un entrenamiento anterior
-    modelo.summary()  # tabla de capas, formas y número de pesos (~1 millón)
+    if argumentos.tabla_keras:  # si se pidió --tabla-keras: la tabla técnica original de Keras (en inglés)
+        modelo.summary()
+    else:  # si no: la misma información, explicada en español
+        explicar_red(modelo)
 
     # ── 4. Entrena: los 4 pasos (mira, responde, compara, ajusta) por cada lote, época tras época ──
     callbacks = [
@@ -456,7 +520,7 @@ def main() -> None:
             epochs=argumentos.epocas,
             batch_size=BATCH,
             callbacks=callbacks,
-            verbose=2,  # una línea por época: loss (error al estudiar) y val_loss (error en práctica)
+            verbose=0,  # sin el avance en inglés de Keras: ControlEntrenamiento imprime una línea en español por época
         )
     except KeyboardInterrupt:  # Ctrl+C
         print("\n\nDetenido. El avance quedó guardado hasta la última época terminada.\n"

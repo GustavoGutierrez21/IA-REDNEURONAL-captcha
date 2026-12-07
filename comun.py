@@ -1,5 +1,5 @@
 """
-Código compartido por los scripts 01 a 05 (no se ejecuta solo; se usa con `import comun`).
+Código compartido por los scripts 01 a 06 (no se ejecuta solo; se usa con `import comun`).
 
 Aquí está lo que debe ser IGUAL en todos los scripts:
   - las carpetas del proyecto,

@@ -42,12 +42,13 @@ conseguir captchas, decirle a la computadora qué dice cada uno, y dejar que la 
 | 3 | `03_limpiar.py` | Deja el texto negro sobre blanco | `datos/02_etiquetadas` | `datos/03_limpias` |
 | 4 | `04_entrenar.py` | Entrena la red (70% aprende, 15% ajusta) | `datos/03_limpias` | `modelo/` |
 | 5 | `05_predecir.py` | Prueba final con el 15% restante, o lee captchas nuevos | `modelo/` | `resultados/` |
+| 6 | `06_demostracion.py` | Ventana para la demostración en vivo: captcha por captcha, original, limpia y lo que leyó | `modelo/` | (nada) |
 
 `comun.py` no se ejecuta: tiene las carpetas y funciones que comparten todos los scripts.
 
 ### ¿Puedo detenerlo y seguir después?
 
-Sí, en todos los pasos:
+Sí, en todos los pasos:Ñ
 
 | Paso | Si lo detienes | Al volver a correrlo |
 |---|---|---|
@@ -176,6 +177,7 @@ Entrena **una sola red, directa** (sin etapas previas) con todas las imágenes l
 python 04_entrenar.py --epocas 5   # prueba rápida: confirma que todo funciona (no aprenderá aún)
 python 04_entrenar.py              # entrenamiento completo (o sigue donde se quedó)
 python 04_entrenar.py --desde-cero # ignora el avance guardado y empieza de nuevo
+python 04_entrenar.py --tabla-keras # al inicio muestra la tabla técnica de Keras en vez de la explicada
 ```
 
 > Si haces la prueba rápida con `--epocas 5`, después corre el completo con `--desde-cero`.
@@ -189,8 +191,19 @@ python 04_entrenar.py --desde-cero # ignora el avance guardado y empieza de nuev
 | Validación (ajuste) | 15% | No aprende de ellas; deciden **cuándo parar**, cuándo bajar el ritmo de aprendizaje y cuál es la **mejor versión** de la red. |
 | Prueba | 15% | **No se usan aquí.** Se guardan en `resultados/04_division.json` y se evalúan en el paso 5: es la medida honesta de qué tan bien lee captchas nuevos. |
 
-**Qué verás:** una línea por época con `loss` (entrenamiento) y `val_loss` (validación); más bajo
-es mejor. Cada 5 épocas imprime el % de captchas completos acertados en validación.
+**Qué verás:** primero una tabla de la red paso por paso; luego una línea por época:
+
+```
+época  12/300 | error al estudiar  14.210 | error en práctica  13.987  * mejor | 14 s
+```
+
+- **error al estudiar** (`loss`): error con las imágenes de entrenamiento.
+- **error en práctica** (`val_loss`): error con las de validación, que no estudia. Más bajo = mejor.
+- **\* mejor**: el error en práctica más bajo hasta ahora; esa red se guarda en `modelo/captcha.keras`.
+- Cada 5 épocas imprime el % de captchas completos acertados en validación.
+
+> Las primeras épocas suele leer **nada** (`''`) y el error casi no baja: es normal. De pronto
+> "despega" (suele ser entre la época 10 y 40) y el porcentaje sube rápido.
 
 - Con pocos datos, la pérdida puede quedarse **casi igual muchas épocas** y de repente bajar:
   es normal (el CTC "engancha"). Por eso la paciencia es de 40 épocas.
@@ -268,8 +281,8 @@ imagen (64 x ancho) ─► CNN: 4 bloques Conv2D ─► LSTM bidireccional ─�
 
 ```
 PRUEBA FINAL: 75 imágenes que la red nunca vio
-  OK  0012 aB3x9.png   leyó 'aB3x9'   real 'aB3x9'   confianza 99%
-  ERR 0040 Kp72z.png   leyó 'Kp7Zz'   real 'Kp72z'   confianza 61%  <- dudosa
+  BIEN 0012 aB3x9.png   leyó 'aB3x9'   real 'aB3x9'   confianza 99%
+  MAL  0040 Kp72z.png   leyó 'Kp7Zz'   real 'Kp72z'   confianza 61%  <- dudosa
 ...
 Captchas completos acertados: 72 de 75 (96.0%)
 Caracteres acertados en su posición: 99.2%
@@ -305,6 +318,27 @@ función `limpiar()` de `03_limpiar.py` y `preparar_imagen()` / `decodificar()` 
 
 ---
 
+## 7. Demostración en vivo — `python 06_demostracion.py`
+
+Abre una ventana (como la del paso 1) con los captchas de **prueba** (los que la red nunca vio)
+y los va leyendo **en ese momento**, uno por uno:
+
+- la **imagen original** y la **limpia** (lo que realmente ve la red),
+- lo que **leyó**, carácter por carácter (verde = bien, rojo = mal), junto al **valor real**,
+- **ACERTÓ / FALLÓ**, la confianza (y si es dudosa) y un marcador de aciertos.
+
+Botones **Siguiente** (Enter, Espacio o →), **Anterior** (←) y **Salir** (Esc).
+
+```bash
+python 06_demostracion.py            # en el orden de la prueba
+python 06_demostracion.py --azar     # en orden al azar
+python 06_demostracion.py --errores  # solo los que falla o en los que duda
+```
+
+La velocidad de la animación se cambia con `PAUSA_LEYENDO` y `PAUSA_CARACTER` al inicio del script.
+
+---
+
 ## ¿Salió mal? Qué revisar
 
 | Síntoma | Causa probable | Qué hacer |
@@ -328,6 +362,7 @@ Después de cualquier corrección: `03_limpiar.py` (si cambió la limpieza) → 
 ├── 03_limpiar.py            paso 3: limpieza (se adapta con IA)
 ├── 04_entrenar.py           paso 4: entrenar la red (70/15/15)
 ├── 05_predecir.py           paso 5: prueba final y lectura de captchas nuevos
+├── 06_demostracion.py       paso 6: demostración en vivo, captcha por captcha
 ├── comun.py                 rutas y funciones compartidas
 ├── requirements.txt         librerías (instalar dentro del .venv)
 ├── docs/

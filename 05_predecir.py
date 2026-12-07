@@ -130,7 +130,7 @@ def prueba_final(lector: Lector) -> None:
     if len(mostrar) < len(filas):  # si se filtraron, se avisa
         print(f"  (se muestran solo errores y dudosas: {len(mostrar)}; todas en resultados/05_prueba.csv)")
     for fila in mostrar:  # recorre cada imagen a mostrar
-        marca = "OK " if fila["leido"] == fila["real"] else "ERR"  # OK si leyó igual que la etiqueta
+        marca = "BIEN" if fila["leido"] == fila["real"] else "MAL "  # BIEN si leyó igual que la etiqueta
         duda = "  <- dudosa" if fila["confianza"] < UMBRAL_DUDA else ""  # marca si está debajo del umbral
         # :<28 = alinea a la izquierda en 28 espacios;  !r = entre comillas (se nota si está vacío)
         print(f"  {marca} {fila['ruta'].name:<28} leyó {fila['leido']!r:<12} real {fila['real']!r:<12} "
@@ -182,7 +182,7 @@ def predecir_rutas(lector: Lector, argumentos: list[str]) -> None:
         if real is not None:  # si trae etiqueta: se compara
             con_etiqueta += 1
             aciertos += texto == real  # suma 1 si acertó
-            comparacion = "  OK" if texto == real else f"  ERR (real {real!r})"
+            comparacion = "  BIEN" if texto == real else f"  MAL (real {real!r})"
         duda = "  <- dudosa" if confianza < UMBRAL_DUDA else ""
         print(f"{ruta.name}: {texto!r}  confianza {confianza:.0%}{comparacion}{duda}")
         filas.append({"ruta": ruta, "real": real or "", "leido": texto, "confianza": confianza})

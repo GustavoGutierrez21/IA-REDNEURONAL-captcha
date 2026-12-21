@@ -1,198 +1,179 @@
 """
-PASO 3 · Limpiar: dejar el texto NEGRO sobre fondo BLANCO, sin líneas ni puntos.
+PASO 3 · Limpiar: quitar rayas, puntos y fondo para dejar solo el texto, negro sobre blanco.
 
-Lee datos/02_etiquetadas y guarda cada imagen limpia en datos/03_limpias (mismo nombre, en .png).
+Sirve para que la red aprenda más rápido y no confunda una raya con una letra.
+Un captcha nuevo se limpia igual que los de estudio: 05_predecir.py usa esta misma función.
 
-POR QUÉ LIMPIAR
-La red aprende de lo que ve. Si ve líneas, puntos y fondos de colores, gasta ejemplos y épocas en
-aprender a ignorarlos, y puede confundir una línea con una "l" o un "1". Si solo ve el texto:
-  - aprende con MENOS ejemplos y en menos épocas,
-  - se equivoca menos con captchas nuevos (el ruido cambia en cada captcha; la forma de las letras no).
-Es el mismo principio de "ejemplos malos = aprende mal": la limpieza mejora la calidad de los ejemplos.
-IMPORTANTE: en producción el captcha nuevo debe limpiarse IGUAL que en el entrenamiento
-(por eso 05_predecir.py usa esta misma función).
+Cada captcha es distinto, así que ajusta PARAMETROS o pide ayuda a una IA (carpeta prompts/).
 
-ES UNA BASE GENÉRICA: lo normal es adaptar `limpiar()` a tu captcha con ayuda de una IA usando
-prompts/ (ver README). Regla: recibe la imagen original y devuelve una en grises con texto negro
-(0) y fondo blanco (255).
+Pasos: 1. corta orillas  2. quita el color  3. quita puntitos  4. separa texto y fondo
+       5. borra rayas delgadas  6. rellena huecos  7. borra manchas chicas
 
-Pasos (cada uno se ajusta en PARAMETROS):
-  1. Recortar bordes   2. Grises   3. Mediana (puntitos)   4. Umbral (texto vs fondo)
-  5. Apertura (borra lo delgado)   6. Cierre (rellena huecos)   7. Borrar manchas chicas
-
-Uso:
-    python 03_limpiar.py            limpia TODAS (desde cero) y genera la hoja de muestra
-    python 03_limpiar.py --muestra  solo la hoja de muestra (rápido, para ir probando)
+Cómo se usa:
+    python 03_limpiar.py --muestra  prueba con unas cuantas imágenes
+    python 03_limpiar.py            limpia todas
 
 Resultados:
-    datos/03_limpias/                     imágenes limpias (con estas entrena 04)
-    resultados/03_muestra_limpieza.png    original | limpia de varias imágenes: revísala SIEMPRE
-    resultados/03_limpieza.txt            las que no quedaron con tantas manchas como caracteres
+    resultados/03_muestra_limpieza.png   el antes y el después; revísala siempre
+    datos/03_limpias/                    las imágenes limpias
+    resultados/03_limpieza.txt           las que quizá quedaron mal
 """
-import argparse  # opciones de la línea de comandos (--muestra)
-import random  # elegir imágenes al azar para la hoja de muestra
+import argparse                                     # herramienta para leer opciones como --muestra
+import random                                       # herramienta para escoger al azar
 
-import cv2  # OpenCV: procesamiento de imágenes
-import numpy as np  # la imagen se trabaja como tabla de números
-from PIL import Image, ImageDraw  # ImageDraw: escribir texto en la hoja de muestra
+import cv2                                          # herramienta para limpiar imágenes (OpenCV)
+import numpy as np                                  # herramienta para trabajar con tablas de números
+from PIL import Image, ImageDraw                    # herramienta para abrir imágenes y escribir en ellas
 
-import comun  # carpetas y funciones compartidas
+import comun                                        # carpetas y funciones del proyecto
 
 # ── Configuración ────────────────────────────────────────────────────────────
-LIMPIAR = True  # False = no limpiar, solo pasar a grises (si el captcha ya viene limpio)
-MUESTRAS = 16  # imágenes en la hoja de muestra
-SEMILLA_MUESTRA = 7  # cámbiala para ver OTRAS imágenes en la hoja
+LIMPIAR = True                                      # True = limpia; False = solo quita el color
+MUESTRAS = 16                                       # cuántas imágenes salen en la hoja de muestra
+SEMILLA_MUESTRA = 7                                 # cambia el número para ver otras imágenes
 # ─────────────────────────────────────────────────────────────────────────────
 
-# ── Parámetros de la limpieza (los que se van afinando) ─────────────────────
-PARAMETROS = {
-    "RECORTE": None,  # px a quitar de cada borde: (izquierda, arriba, derecha, abajo). None = no
-    "MEDIANA": 3,  # filtro contra puntitos (impar: 3, 5...). Más grande borra más pero redondea letras. 0 = no
-    "UMBRAL": None,  # 0-255: más oscuro que esto es texto. None = automático (Otsu)
-    "ADAPTATIVO": 0,  # umbral por zonas de N px (impar, ej. 31): para fondos en degradado. 0 = no
-    "ADAPTATIVO_C": 20,  # con ADAPTATIVO: más alto = menos ruido, pero puede perder letras claras
-    "TEXTO_CLARO": False,  # True si el texto es más claro que el fondo
-    "APERTURA": 0,  # borra trazos más delgados que N px (líneas finas, puntos). 0 = no. Prueba 2 o 3
-    "CIERRE": 0,  # rellena huecos menores a N px dentro de las letras. 0 = no. Muy grande pega letras
-    "AREA_MIN": 15,  # borra manchas con menos píxeles que esto. 0 = no. Muy alto borra el punto de la i
+# ── Ajustes de la limpieza (0, None o False = apagado o automático) ─────────
+PARAMETROS = {                                      # aquí cambias cómo se limpia
+    "RECORTE": None,                                # corta orillas, en píxeles: (izquierda, arriba, derecha, abajo)
+    "MEDIANA": 3,                                   # quita puntitos; usa impares (3, 5...). Muy alto daña las letras
+    "UMBRAL": None,                                 # de 0 a 255: lo más oscuro que esto es texto; None = lo escoge solo
+    "ADAPTATIVO": 0,                                # úsalo si el fondo cambia de brillo; tamaño de la zona, impar (ej. 31)
+    "ADAPTATIVO_C": 20,                             # solo con ADAPTATIVO: más alto quita más, pero borra letras claras
+    "TEXTO_CLARO": False,                           # ponlo en True si las letras son más claras que el fondo
+    "APERTURA": 0,                                  # borra rayas más delgadas que esto; prueba 2 o 3. Muy alto borra letras
+    "CIERRE": 0,                                    # rellena huecos en las letras; muy alto las pega entre sí
+    "AREA_MIN": 15,                                 # borra manchas con menos píxeles que esto; muy alto borra el punto de la i
 }
 # ─────────────────────────────────────────────────────────────────────────────
 
-HOJA_MUESTRA = comun.DIR_RESULTADOS / "03_muestra_limpieza.png"
-REPORTE = comun.DIR_RESULTADOS / "03_limpieza.txt"
+HOJA_MUESTRA = comun.DIR_RESULTADOS / "03_muestra_limpieza.png"  # archivo de la hoja de muestra
+REPORTE = comun.DIR_RESULTADOS / "03_limpieza.txt"               # archivo del reporte
 
 
 def limpiar(imagen: Image.Image, p: dict = PARAMETROS) -> Image.Image:
-    """Imagen original -> imagen en grises con texto negro (0) y fondo blanco (255). Mantén esta firma."""
-    rgb = comun.abrir_sobre_blanco(imagen)  # RGB y sin transparencia
+    """Recibe un captcha y lo regresa limpio: texto negro y fondo blanco. No le cambies el nombre: la usa 05."""
+    rgb = comun.abrir_sobre_blanco(imagen)          # abre la imagen con fondo blanco
 
-    # 1. Recortar bordes fijos (crop recibe la caja que se CONSERVA: x0, y0, x1, y1)
-    if p["RECORTE"]:  # si se configuró un recorte
-        izquierda, arriba, derecha, abajo = p["RECORTE"]  # separa la tupla en 4 variables
-        rgb = rgb.crop((izquierda, arriba, rgb.width - derecha, rgb.height - abajo))
+    # 1. Corta las orillas
+    if p["RECORTE"]:                                      # si pediste cortar
+        izquierda, arriba, derecha, abajo = p["RECORTE"]  # lee cuánto cortar de cada lado
+        rgb = rgb.crop((izquierda, arriba, rgb.width - derecha, rgb.height - abajo))  # corta y deja lo de adentro
 
-    # 2. Grises: tabla alto x ancho con valores 0 (negro) a 255 (blanco). uint8 = enteros 0-255
-    gris = np.asarray(rgb.convert("L"), dtype=np.uint8)
-    if not LIMPIAR:  # si la limpieza está apagada, se devuelve solo en grises
-        return Image.fromarray(gris)
+    # 2. Quita el color
+    gris = np.asarray(rgb.convert("L"), dtype=np.uint8)  # la pasa a grises: 0 es negro y 255 es blanco
+    if not LIMPIAR:                                      # si apagaste la limpieza
+        return Image.fromarray(gris)                     # la regresa así, solo en grises
 
-    # 3. Mediana: cada píxel toma el valor del medio de sus vecinos -> desaparecen los puntitos sueltos
-    if p["MEDIANA"]:  # si no es 0
-        gris = cv2.medianBlur(gris, p["MEDIANA"])
+    # 3. Quita los puntitos
+    if p["MEDIANA"]:                                # si está encendido
+        gris = cv2.medianBlur(gris, p["MEDIANA"])   # cambia cada punto según los de alrededor; los sueltos se borran
 
-    # 4. Umbral: `tinta` = 1 donde hay texto, 0 en el fondo
-    #    BINARY_INV = lo OSCURO se vuelve 1 (texto oscuro); BINARY = lo CLARO se vuelve 1 (texto claro)
-    tipo = cv2.THRESH_BINARY if p["TEXTO_CLARO"] else cv2.THRESH_BINARY_INV
-    if p["ADAPTATIVO"]:  # si se pidió umbral por zonas:
-        # compara cada píxel con el promedio de su zona; funciona aunque el fondo cambie de brillo
+    # 4. Separa el texto del fondo (texto = 1, fondo = 0)
+    tipo = cv2.THRESH_BINARY if p["TEXTO_CLARO"] else cv2.THRESH_BINARY_INV  # define si el texto es lo claro o lo oscuro
+    if p["ADAPTATIVO"]:                                               # si pediste separar por zonas
+        # Compara cada punto con su zona, para fondos disparejos
         tinta = cv2.adaptiveThreshold(gris, 1, cv2.ADAPTIVE_THRESH_MEAN_C, tipo, p["ADAPTATIVO"], p["ADAPTATIVO_C"])
-    elif p["UMBRAL"] is None:  # si no hay umbral fijo: Otsu lo elige solo para cada imagen (el 0 se ignora)
-        _, tinta = cv2.threshold(gris, 0, 1, tipo + cv2.THRESH_OTSU)
-    else:  # si hay umbral fijo: se usa ese valor
-        _, tinta = cv2.threshold(gris, p["UMBRAL"], 1, tipo)
+    elif p["UMBRAL"] is None:                                         # si no pusiste un UMBRAL
+        _, tinta = cv2.threshold(gris, 0, 1, tipo + cv2.THRESH_OTSU)  # calcula solo el mejor valor para esa imagen (Otsu)
+    else:                                                             # si pusiste un UMBRAL
+        _, tinta = cv2.threshold(gris, p["UMBRAL"], 1, tipo)          # usa el valor que pusiste
 
-    # 5. Apertura (erosionar y luego dilatar): lo más delgado que el cuadrado desaparece; las letras vuelven a su grosor
-    if p["APERTURA"]:  # si no es 0
-        nucleo = np.ones((p["APERTURA"], p["APERTURA"]), np.uint8)  # cuadrado de N x N lleno de unos
-        tinta = cv2.morphologyEx(tinta, cv2.MORPH_OPEN, nucleo)
+    # 5. Borra las rayas delgadas
+    if p["APERTURA"]:                                               # si está encendido
+        nucleo = np.ones((p["APERTURA"], p["APERTURA"]), np.uint8)  # define qué tan delgado es lo que se borra
+        tinta = cv2.morphologyEx(tinta, cv2.MORPH_OPEN, nucleo)     # borra lo delgado y deja las letras de su tamaño
 
-    # 6. Cierre (dilatar y luego erosionar): tapa huecos y cortes pequeños dentro de las letras
-    if p["CIERRE"]:  # si no es 0
-        nucleo = np.ones((p["CIERRE"], p["CIERRE"]), np.uint8)
-        tinta = cv2.morphologyEx(tinta, cv2.MORPH_CLOSE, nucleo)
+    # 6. Rellena los huecos de las letras
+    if p["CIERRE"]:                                               # si está encendido
+        nucleo = np.ones((p["CIERRE"], p["CIERRE"]), np.uint8)    # define de qué tamaño son los huecos
+        tinta = cv2.morphologyEx(tinta, cv2.MORPH_CLOSE, nucleo)  # rellena los huecos y deja las letras de su tamaño
 
-    # 7. Manchas chicas: numera cada grupo de píxeles que se tocan (8 vecinos, con diagonales) y borra los pequeños
-    if p["AREA_MIN"]:  # si no es 0
-        # cantidad = número de manchas (+ el fondo); etiquetas = número de mancha de cada píxel; estadisticas = datos de cada una
-        cantidad, etiquetas, estadisticas, _ = cv2.connectedComponentsWithStats(tinta, connectivity=8)
-        for mancha in range(1, cantidad):  # recorre cada mancha (se empieza en 1 porque la 0 es el fondo)
-            if estadisticas[mancha, cv2.CC_STAT_AREA] < p["AREA_MIN"]:  # si tiene menos píxeles que el mínimo:
-                tinta[etiquetas == mancha] = 0  # apaga solo los píxeles de esa mancha
+    # 7. Borra las manchas chicas
+    if p["AREA_MIN"]:                                                   # si está encendido
+        cantidad, etiquetas, estadisticas, _ = cv2.connectedComponentsWithStats(tinta, connectivity=8)  # encuentra cada mancha y mide su tamaño
+        for mancha in range(1, cantidad):                               # revisa cada mancha; empieza en 1 porque la 0 es el fondo
+            if estadisticas[mancha, cv2.CC_STAT_AREA] < p["AREA_MIN"]:  # si es muy chica
+                tinta[etiquetas == mancha] = 0                          # la borra
 
-    # Tinta -> negro (0), lo demás -> blanco (255). np.where elige píxel por píxel
-    return Image.fromarray(np.where(tinta > 0, 0, 255).astype(np.uint8))
+    return Image.fromarray(np.where(tinta > 0, 0, 255).astype(np.uint8))  # pinta el texto de negro y el fondo de blanco
 
 
 def contar_manchas(limpia: Image.Image) -> int:
-    """Grupos de tinta separados. Ideal: uno por carácter (letras pegadas cuentan 1; la "i" cuenta 2)."""
-    tinta = (np.asarray(limpia) < 128).astype(np.uint8)  # 1 donde es oscuro, 0 donde es claro
-    cantidad, _ = cv2.connectedComponents(tinta, connectivity=8)
-    return cantidad - 1  # sin contar el fondo
+    """Cuenta las manchas de texto. Si quedó bien limpia, sale más o menos una por letra."""
+    tinta = (np.asarray(limpia) < 128).astype(np.uint8)           # marca con 1 lo oscuro
+    cantidad, _ = cv2.connectedComponents(tinta, connectivity=8)  # cuenta los grupos de puntos que se tocan
+    return cantidad - 1                                           # resta 1, porque también contó el fondo
 
 
 def hoja_de_muestra(pares, cantidad: int) -> None:
-    """Imagen con renglones "nombre / original | limpia" para revisar a ojo (y enseñársela a la IA)."""
-    # random.Random(semilla): al azar pero siempre las mismas -> se compara el antes y después de un cambio
-    elegidas = random.Random(SEMILLA_MUESTRA).sample(pares, min(cantidad, len(pares)))
-    filas = []  # (original, limpia, texto) de cada elegida
-    for ruta, valor in elegidas:  # recorre cada imagen elegida
-        original = comun.abrir_sobre_blanco(ruta)
-        limpia = limpiar(original)
-        texto = f"{ruta.name}  ({contar_manchas(limpia)} manchas, {len(valor)} caracteres)"
-        limpia = limpia.convert("RGB")  # a color para pegarla junto a la original
-        escala = 2 if original.width < 300 else 1  # si es chica, se amplía al doble para verla mejor
-        original = original.resize((original.width * escala, original.height * escala), Image.NEAREST)
-        limpia = limpia.resize((limpia.width * escala, limpia.height * escala), Image.NEAREST)
-        filas.append((original, limpia, texto))
+    """Crea una imagen con el antes y el después de varios captchas, para revisarlos."""
+    elegidas = random.Random(SEMILLA_MUESTRA).sample(pares, min(cantidad, len(pares)))  # escoge imágenes al azar, pero siempre las mismas
+    filas = []                                      # lista vacía para juntarlas
+    for ruta, valor in elegidas:                    # recorre las escogidas
+        original = comun.abrir_sobre_blanco(ruta)   # abre la original
+        limpia = limpiar(original)                  # la limpia
+        texto = f"{ruta.name}  ({contar_manchas(limpia)} manchas, {len(valor)} caracteres)"  # arma el texto con el nombre y las manchas
+        limpia = limpia.convert("RGB")              # la pasa a color para ponerla en la hoja
+        escala = 2 if original.width < 300 else 1   # si es chica, la muestra al doble
+        original = original.resize((original.width * escala, original.height * escala), Image.NEAREST)  # agranda la original
+        limpia = limpia.resize((limpia.width * escala, limpia.height * escala), Image.NEAREST)  # agranda la limpia
+        filas.append((original, limpia, texto))     # guarda las dos con su texto
 
-    # Tamaño de la hoja: lo que ocupen todas las filas, más márgenes
-    margen, alto_texto = 8, 16
-    ancho = max(o.width + l.width for o, l, _ in filas) + 3 * margen  # la fila más ancha
-    alto = sum(max(o.height, l.height) + alto_texto + margen for o, l, _ in filas) + margen  # suma de todas las filas
-    hoja = Image.new("RGB", (ancho, alto), (235, 235, 235))  # fondo gris claro
-    dibujo = ImageDraw.Draw(hoja)  # permite escribir sobre la hoja
-    y = margen  # altura donde va la siguiente fila
-    for original, limpia, texto in filas:  # recorre cada fila y la dibuja
-        dibujo.text((margen, y), texto, fill=(0, 0, 0))  # nombre y manchas
-        y += alto_texto
-        hoja.paste(original, (margen, y))  # original a la izquierda
-        hoja.paste(limpia, (2 * margen + original.width, y))  # limpia a la derecha
-        y += max(original.height, limpia.height) + margen  # baja para la siguiente fila
-    comun.DIR_RESULTADOS.mkdir(exist_ok=True)
-    hoja.save(HOJA_MUESTRA)
-    print(f"Hoja de muestra (original | limpia): {HOJA_MUESTRA.relative_to(comun.RAIZ)}")
+    margen, alto_texto = 8, 16                                        # espacio entre imágenes y para el texto
+    ancho = max(o.width + l.width for o, l, _ in filas) + 3 * margen  # calcula el ancho de la hoja
+    alto = sum(max(o.height, l.height) + alto_texto + margen for o, l, _ in filas) + margen  # calcula el alto de la hoja
+    hoja = Image.new("RGB", (ancho, alto), (235, 235, 235))           # crea la hoja gris
+    dibujo = ImageDraw.Draw(hoja)                                     # permite escribir en la hoja
+    y = margen                                                        # altura donde empieza a dibujar
+    for original, limpia, texto in filas:                             # recorre cada par de imágenes
+        dibujo.text((margen, y), texto, fill=(0, 0, 0))               # escribe el texto
+        y += alto_texto                                               # baja para no tapar el texto
+        hoja.paste(original, (margen, y))                             # pega la original a la izquierda
+        hoja.paste(limpia, (2 * margen + original.width, y))          # pega la limpia a la derecha
+        y += max(original.height, limpia.height) + margen             # baja para el siguiente par
+    comun.DIR_RESULTADOS.mkdir(exist_ok=True)                         # crea la carpeta si no existe
+    hoja.save(HOJA_MUESTRA)                                           # guarda la hoja
+    print(f"Hoja de muestra (original | limpia): {HOJA_MUESTRA.relative_to(comun.RAIZ)}")  # dice dónde quedó
 
 
 def main() -> None:
-    comun.consola_utf8()
-    parser = argparse.ArgumentParser(description="Limpiar captchas etiquetados")
-    parser.add_argument("--muestra", action="store_true", help="solo genera la hoja de muestra")
-    argumentos = parser.parse_args()
+    comun.consola_utf8()                            # activa los acentos en la consola
+    parser = argparse.ArgumentParser(description="Limpiar captchas etiquetados")  # prepara las opciones del comando
+    parser.add_argument("--muestra", action="store_true", help="solo genera la hoja de muestra")  # agrega la opción --muestra
+    argumentos = parser.parse_args()                # lee las opciones que escribiste
 
-    pares, _ = comun.leer_etiquetadas(comun.DIR_ETIQUETADAS)  # [(ruta, valor), ...]
-    if not pares:  # si no hay etiquetadas: avisa y termina
-        print(f"No hay imágenes etiquetadas en {comun.DIR_ETIQUETADAS}\nCorre primero: python 01_etiquetar.py")
-        return
+    pares, _ = comun.leer_etiquetadas(comun.DIR_ETIQUETADAS)  # lee las imágenes y sus respuestas
+    if not pares:                                             # si no hay ninguna
+        print(f"No hay imágenes etiquetadas en {comun.DIR_ETIQUETADAS}\nCorre primero: python 01_etiquetar.py")  # te avisa que primero etiquetes
+        return                                                # termina el programa
 
-    hoja_de_muestra(pares, MUESTRAS)
-    if argumentos.muestra:  # si se pidió solo la muestra, termina aquí
-        return
+    hoja_de_muestra(pares, MUESTRAS)                # crea la hoja de muestra
+    if argumentos.muestra:                          # si solo pediste la muestra
+        return                                      # termina aquí
 
-    # Borra las limpias anteriores: si cambió la limpieza, no deben quedar mezcladas versiones viejas
-    comun.DIR_LIMPIAS.mkdir(parents=True, exist_ok=True)
-    for vieja in comun.listar_imagenes(comun.DIR_LIMPIAS):  # recorre cada limpia anterior
-        vieja.unlink()  # y la borra
+    comun.DIR_LIMPIAS.mkdir(parents=True, exist_ok=True)    # crea la carpeta si no existe
+    for vieja in comun.listar_imagenes(comun.DIR_LIMPIAS):  # recorre las limpias de la vez anterior
+        vieja.unlink()                                      # las borra, para no mezclarlas
 
-    # Limpia y guarda cada una; anota las que no quedaron con una mancha por carácter
-    dudosas = []
-    for numero, (ruta, valor) in enumerate(pares, start=1):  # recorre cada etiquetada; numero cuenta desde 1
-        limpia = limpiar(Image.open(ruta))
-        limpia.save(comun.DIR_LIMPIAS / f"{ruta.stem}.png")  # mismo nombre, siempre .png
-        manchas = contar_manchas(limpia)
-        if manchas != len(valor):  # si no hay una mancha por carácter: se anota como dudosa
-            dudosas.append(f"{ruta.name}: {manchas} manchas para {len(valor)} caracteres")
-        if numero % 200 == 0:  # % = residuo: cada 200 imágenes avisa el avance
-            print(f"  {numero} de {len(pares)}...")
+    dudosas = []                                             # lista vacía para las que quizá quedaron mal
+    for numero, (ruta, valor) in enumerate(pares, start=1):  # recorre todas las imágenes y las va contando
+        limpia = limpiar(Image.open(ruta))                   # limpia la imagen
+        limpia.save(comun.DIR_LIMPIAS / f"{ruta.stem}.png")  # la guarda con el mismo nombre
+        manchas = contar_manchas(limpia)                     # cuenta sus manchas
+        if manchas != len(valor):                            # si no hay una mancha por letra
+            dudosas.append(f"{ruta.name}: {manchas} manchas para {len(valor)} caracteres")  # la anota para que la revises
+        if numero % 200 == 0:                                # cada 200 imágenes
+            print(f"  {numero} de {len(pares)}...")          # muestra cuántas lleva
 
-    # El % sirve para comparar versiones de la limpieza (más alto suele ser mejor), no es exacto
-    resumen = (f"Limpiadas: {len(pares)} -> {comun.DIR_LIMPIAS.relative_to(comun.RAIZ)}\n"
-               f"Con tantas manchas como caracteres: {len(pares) - len(dudosas)} de {len(pares)} "
-               f"({(len(pares) - len(dudosas)) / len(pares):.1%})")
-    print(resumen)
-    REPORTE.write_text(resumen + "\n\nCon distinto número de manchas que de caracteres:\n  "
+    resumen = (f"Limpiadas: {len(pares)} -> {comun.DIR_LIMPIAS.relative_to(comun.RAIZ)}\n"  # arma el resumen
+               f"Con tantas manchas como caracteres: {len(pares) - len(dudosas)} de {len(pares)} "  # cuántas quedaron con una mancha por letra
+               f"({(len(pares) - len(dudosas)) / len(pares):.1%})")  # el porcentaje; sirve para comparar ajustes
+    print(resumen)                                                   # muestra el resumen
+    REPORTE.write_text(resumen + "\n\nCon distinto número de manchas que de caracteres:\n  "  # guarda el reporte
                        + "\n  ".join(dudosas) + "\n", encoding="utf-8")
-    print(f"Detalle en {REPORTE.relative_to(comun.RAIZ)}")
+    print(f"Detalle en {REPORTE.relative_to(comun.RAIZ)}")           # dice dónde quedó
 
 
-if __name__ == "__main__":  # no corre cuando 05_predecir.py carga limpiar()
-    main()
+if __name__ == "__main__":                          # si corres este archivo
+    main()                                          # inicia el programa
